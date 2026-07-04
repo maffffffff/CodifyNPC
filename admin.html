@@ -124,7 +124,7 @@
   <!-- фильтры (демо) -->
   <div class="filters">
     <label>📌 Филиал:</label>
-    <select id="filterBranch"><option value="all">Все</option><option value="Москва">Москва</option><option value="СПб">СПб</option><option value="Казань">Казань</option><option value="Новосибирск">Новосибирск</option></select>
+    <select id="filterBranch"><option value="all">Все</option><option value="Ботанический">Ботанический</option><option value="Центр">Центр</option><option value="Север">Север</option></select>
     <label>📚 Курс:</label>
     <select id="filterCourse"><option value="all">Все</option><option value="Python Pro">Python Pro</option><option value="Roblox Pro">Roblox Pro</option><option value="AI Creator">AI Creator</option><option value="Web-разработка">Web-разработка</option></select>
     <label>⏳ Период:</label>
@@ -180,35 +180,64 @@
 
 <script>
   // ------------------------------------------------------------
-  // 1. СИМУЛЯЦИЯ ДАННЫХ (30 ответов с мета-информацией)
+  // 1. ИСТОЧНИК ДАННЫХ
+  //    Сначала пробуем реальные ответы опроса (localStorage, ключ
+  //    codify_answers — их пишет oprosnic.html). Если их нет —
+  //    показываем симулированные данные с пометкой в футере.
   // ------------------------------------------------------------
   const now = Date.now();
   function randomDate(daysBack) { return new Date(now - Math.random() * daysBack * 86400000); }
 
-  const BRANCHES = ['Москва', 'СПб', 'Казань', 'Новосибирск'];
+  const BRANCHES = ['Ботанический', 'Центр', 'Север'];
   const COURSES = ['Python Pro', 'Roblox Pro', 'AI Creator', 'Web-разработка'];
   const NAMES = ['Алексей', 'Мария', 'Иван', 'Екатерина', 'Дмитрий', 'Анна', 'Сергей', 'Ольга', 'Николай', 'Татьяна', 'Артём', 'Виктория'];
 
-  const mockData = [];
-  for (let i = 0; i < 34; i++) {
-    const score = Math.floor(Math.random() * 11); // 0-10
-    const branch = BRANCHES[Math.floor(Math.random() * BRANCHES.length)];
-    const course = COURSES[Math.floor(Math.random() * COURSES.length)];
-    const name = NAMES[Math.floor(Math.random() * NAMES.length)];
-    const age = 10 + Math.floor(Math.random() * 8);
-    const comment = ['Отличный курс!', 'Всё супер, рекомендую', 'Неплохо, но есть нюансы', 'Преподаватель замечательный', 'Слишком сложно', 'Очень интересно', 'Хочу ещё', 'Не оправдало ожиданий', 'Лучший курс!', 'Можно лучше'][Math.floor(Math.random() * 10)];
-    mockData.push({
-      id: i,
-      name,
-      age,
-      branch,
-      course,
-      score,
-      comment: i % 3 === 0 ? comment : '', // часть с комментариями
-      date: randomDate(45),
-      teacher: ['Иванов', 'Петров', 'Сидорова', 'Кузнецов'][Math.floor(Math.random() * 4)]
-    });
+  function loadRealData() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('codify_answers') || '[]');
+      return raw
+        .filter(r => typeof r.nps === 'number' && r.nps >= 0 && r.nps <= 10)
+        .map((r, i) => ({
+          id: 'real-' + i,
+          name: r.name || 'Аноним',
+          age: +r.age || null,
+          branch: r.branch || 'Не указан',
+          course: 'Roblox Pro', // опрос проводится по курсу Roblox
+          score: r.nps,
+          comment: (r.course_review || '').trim(),
+          date: r.ts ? new Date(r.ts) : new Date(),
+          teacher: '—'
+        }));
+    } catch (e) { return []; }
   }
+
+  function buildMockData() {
+    const mock = [];
+    for (let i = 0; i < 34; i++) {
+      const score = Math.floor(Math.random() * 11); // 0-10
+      const branch = BRANCHES[Math.floor(Math.random() * BRANCHES.length)];
+      const course = COURSES[Math.floor(Math.random() * COURSES.length)];
+      const name = NAMES[Math.floor(Math.random() * NAMES.length)];
+      const age = 10 + Math.floor(Math.random() * 8);
+      const comment = ['Отличный курс!', 'Всё супер, рекомендую', 'Неплохо, но есть нюансы', 'Преподаватель замечательный', 'Слишком сложно', 'Очень интересно', 'Хочу ещё', 'Не оправдало ожиданий', 'Лучший курс!', 'Можно лучше'][Math.floor(Math.random() * 10)];
+      mock.push({
+        id: i,
+        name,
+        age,
+        branch,
+        course,
+        score,
+        comment: i % 3 === 0 ? comment : '', // часть с комментариями
+        date: randomDate(45),
+        teacher: ['Иванов', 'Петров', 'Сидорова', 'Кузнецов'][Math.floor(Math.random() * 4)]
+      });
+    }
+    return mock;
+  }
+
+  const realData = loadRealData();
+  const usingReal = realData.length > 0;
+  const sourceData = usingReal ? realData : buildMockData();
 
   // ------------------------------------------------------------
   // 2. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
@@ -240,20 +269,28 @@
   // ------------------------------------------------------------
   function renderMetrics(data) {
     const stats = calcNPS(data);
-    const avgScore = (data.reduce((sum, d) => sum + d.score, 0) / data.length).toFixed(1);
-    const respRate = 72; // симуляция
+    const total = stats.total || 0;
+    const pct = (n) => total ? Math.round(n / total * 100) : 0;
     document.getElementById('metrics').innerHTML = `
       <div class="metric"><div class="v">${stats.nps}</div><div class="l">Общий NPS</div><div class="s">${stats.nps >= 30 ? '🚀 Отлично' : stats.nps >= 0 ? '⚠️ Нейтрально' : '🔻 Требует внимания'}</div></div>
-      <div class="metric"><div class="v">${stats.total}</div><div class="l">Ответов за период</div><div class="s">+${Math.floor(Math.random()*8+2)}% к прошлому</div></div>
-      <div class="metric"><div class="v">${stats.promoters}</div><div class="l">Промоутеры (9-10)</div><div class="s">${Math.round(stats.promoters/stats.total*100)}%</div></div>
-      <div class="metric"><div class="v">${stats.passives}</div><div class="l">Нейтралы (7-8)</div><div class="s">${Math.round(stats.passives/stats.total*100)}%</div></div>
-      <div class="metric"><div class="v">${stats.detractors}</div><div class="l">Детракторы (0-6)</div><div class="s">${Math.round(stats.detractors/stats.total*100)}%</div></div>
+      <div class="metric"><div class="v">${total}</div><div class="l">Ответов за период</div><div class="s">&nbsp;</div></div>
+      <div class="metric"><div class="v">${stats.promoters || 0}</div><div class="l">Промоутеры (9-10)</div><div class="s">${pct(stats.promoters)}%</div></div>
+      <div class="metric"><div class="v">${stats.passives || 0}</div><div class="l">Нейтралы (7-8)</div><div class="s">${pct(stats.passives)}%</div></div>
+      <div class="metric"><div class="v">${stats.detractors || 0}</div><div class="l">Детракторы (0-6)</div><div class="s">${pct(stats.detractors)}%</div></div>
     `;
-    // инсайт
-    const lowBranch = 'Москва';
-    const lowCourse = 'Roblox Pro';
-    document.getElementById('insTitle').textContent = `🔍 Фокус: филиал «${lowBranch}», курс «${lowCourse}»`;
-    document.getElementById('insText').textContent = `Детракторы составляют 45% в этом сегменте. Рекомендуется провести разбор с преподавателем и усилить сопровождение.`;
+    // инсайт: сегмент с худшим NPS по фактическим данным
+    if (!total) {
+      document.getElementById('insTitle').textContent = '🔍 Нет данных за выбранный период';
+      document.getElementById('insText').textContent = 'Измените фильтры или дождитесь новых ответов на опрос.';
+      return;
+    }
+    const branchGroups = groupBy(data, 'branch');
+    const branchStats = Object.keys(branchGroups).map(b => ({ name: b, ...calcNPS(branchGroups[b]) }));
+    branchStats.sort((a, b) => a.nps - b.nps);
+    const worst = branchStats[0];
+    const detrPct = worst.total ? Math.round(worst.detractors / worst.total * 100) : 0;
+    document.getElementById('insTitle').textContent = `🔍 Фокус: филиал «${worst.name}»`;
+    document.getElementById('insText').textContent = `Самый низкий NPS (${worst.nps}) среди филиалов; детракторы — ${detrPct}% (${worst.detractors} из ${worst.total} ответов). Рекомендуется разбор с преподавателем и усиленное сопровождение.`;
   }
 
   // ------------------------------------------------------------
@@ -330,7 +367,7 @@
     const branch = document.getElementById('filterBranch').value;
     const course = document.getElementById('filterCourse').value;
     const period = document.getElementById('filterPeriod').value;
-    let filtered = mockData;
+    let filtered = sourceData;
     if (branch !== 'all') filtered = filtered.filter(d => d.branch === branch);
     if (course !== 'all') filtered = filtered.filter(d => d.course === course);
     if (period === 'month') {
@@ -361,6 +398,9 @@
   // 6. ИНИЦИАЛИЗАЦИЯ + ОБРАБОТЧИКИ ФИЛЬТРОВ
   // ------------------------------------------------------------
   document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('foot').textContent = usingReal
+      ? `CODIFY · NPS система · Реальные ответы опроса: ${realData.length} (localStorage этого устройства)`
+      : 'CODIFY · NPS система · Ответов опроса пока нет — данные симулированы для демонстрации';
     updateDashboard();
     document.getElementById('filterBranch').addEventListener('change', updateDashboard);
     document.getElementById('filterCourse').addEventListener('change', updateDashboard);
