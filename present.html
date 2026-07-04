@@ -198,12 +198,11 @@
 
 <script>
   // ================================================================
-  //  QR-код ведёт на админ-панель через серверную ссылку.
-  //  Используем origin, но при загрузке файла есть fallback на локальный сервер.
+  //  QR-код ведёт на опрос (oprosnic.html).
+  //  Адрес берём из origin страницы; при открытии файла напрямую —
+  //  из ?host=... или из поля ввода ниже.
   // ================================================================
-  const DEFAULT_HOST = 'http://10.10.10.138:8000';
   const HTTP_SCHEME = window.location.protocol === 'https:' ? 'https:' : 'http:';
-  const COMMON_PORTS = ['8000', '5500', '8080', '3000', '5000', '4200'];
   let manualHost = null;
 
   function getExplicitHost() {
@@ -217,128 +216,62 @@
     return null;
   }
 
-  function isPrivateIPv4(ip) {
-    return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(ip);
-  }
-
-  function getLocalIPs() {
-    return new Promise((resolve) => {
-      const ips = new Set();
-      const pc = new RTCPeerConnection({ iceServers: [] });
-      pc.createDataChannel('');
-      pc.createOffer().then((offer) => pc.setLocalDescription(offer)).catch(() => {
-        pc.close();
-        resolve([]);
-      });
-      pc.onicecandidate = (event) => {
-        if (!event.candidate) {
-          pc.close();
-          resolve([...ips]);
-          return;
-        }
-        const cand = event.candidate.candidate;
-        const matches = cand.match(/([0-9]{1,3}(?:\.[0-9]{1,3}){3})/g);
-        if (matches) {
-          matches.forEach((ip) => {
-            if (isPrivateIPv4(ip)) ips.add(ip);
-          });
-        }
-      };
-      setTimeout(() => {
-        pc.close();
-        resolve([...ips]);
-      }, 1800);
-    });
-  }
-
-  async function probeHost(baseUrl) {
-    try {
-      await fetch(baseUrl + '/admin.html', { method: 'HEAD', mode: 'no-cors', cache: 'no-store' });
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-
-  async function findActiveHost(ipList, portHint) {
-    const ports = [portHint, ...COMMON_PORTS.filter((p) => p !== portHint)];
-    for (const ip of ipList) {
-      for (const port of ports) {
-        const candidate = `${HTTP_SCHEME}//${ip}:${port}`;
-        if (await probeHost(candidate)) return candidate;
-      }
-    }
-    return null;
-  }
-
-  async function resolveServerBase() {
+  function resolveServerBase() {
     const explicit = getExplicitHost();
     if (explicit) return explicit;
     const origin = window.location.origin;
-    const port = origin && origin !== 'null' && origin !== 'file://' && origin !== 'about:blank'
-      ? new URL(origin).port || '8000'
-      : '8000';
-
-    const localIPs = await getLocalIPs();
-    if (origin && origin !== 'null' && origin !== 'file://' && origin !== 'about:blank') {
-      if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-        if (await probeHost(origin.replace(/\/+$/, ''))) return origin.replace(/\/+$/, '');
-        return null;
-      }
-      const activeHost = await findActiveHost(localIPs, port);
-      if (activeHost) return activeHost;
-      if (localIPs.length) return HTTP_SCHEME + '//' + localIPs[0] + ':' + port;
-    }
-
-    if (localIPs.length) {
-      const activeHost = await findActiveHost(localIPs, port);
-      if (activeHost) return activeHost;
-      return HTTP_SCHEME + '//' + localIPs[0] + ':' + port;
+    if (origin && origin !== 'null' && !origin.startsWith('file:') && origin !== 'about:blank') {
+      return origin.replace(/\/+$/, '');
     }
     return null;
   }
 
-  async function initQR() {
-    const serverBase = await resolveServerBase();
-    const surveyUrl = (serverBase || DEFAULT_HOST) + '/admin.html';
-    document.getElementById('urlText').textContent = surveyUrl;
+  function initQR() {
+    const serverBase = resolveServerBase();
+    const qrEl = document.getElementById('qr');
+    qrEl.innerHTML = '';
     const urlLink = document.getElementById('urlLink');
-    urlLink.href = surveyUrl;
-    urlLink.textContent = surveyUrl;
-    new QRCode(document.getElementById('qr'), {
-      text: surveyUrl,
-      width: 340,
-      height: 340,
-      colorDark: '#1E1B4B',
-      colorLight: '#ffffff',
-      correctLevel: QRCode.CorrectLevel.M,
-    });
+
+    if (serverBase) {
+      const surveyUrl = serverBase + '/oprosnic.html';
+      document.getElementById('urlText').textContent = surveyUrl;
+      urlLink.href = surveyUrl;
+      urlLink.textContent = surveyUrl;
+      new QRCode(qrEl, {
+        text: surveyUrl,
+        width: 340,
+        height: 340,
+        colorDark: '#1E1B4B',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.M,
+      });
+      document.getElementById('warn').textContent = '✅ QR-код ведёт на опрос: ' + surveyUrl;
+    } else {
+      document.getElementById('urlText').textContent = '';
+      urlLink.href = '#';
+      urlLink.textContent = '';
+      document.getElementById('warn').textContent = '⚠️ Страница открыта как файл — адрес сервера неизвестен. Откройте сайт по http(s) или укажите адрес: ?host=http://192.168.x.x:8000, либо введите его ниже.';
+    }
+
     const hostInput = document.getElementById('hostInput');
     const applyBtn = document.getElementById('applyHost');
     if (hostInput && applyBtn) {
       if (!manualHost) {
         const explicit = getExplicitHost();
-        hostInput.value = explicit || ''; }
-      applyBtn.onclick = async () => {
+        hostInput.value = explicit || '';
+      }
+      applyBtn.onclick = () => {
         const value = hostInput.value.trim();
         if (!value) return;
         manualHost = value.replace(/\/+$/, '');
         if (!/^https?:\/\//.test(manualHost)) {
           manualHost = HTTP_SCHEME + '//' + manualHost;
         }
-        await initQR();
+        initQR();
       };
-    }
-    if (serverBase) {
-      document.getElementById('warn').textContent = '✅ QR-код ведёт на админ-панель через ' + serverBase + '/admin.html';
-    } else {
-      document.getElementById('warn').textContent = '⚠️ Сервер не найден автоматически. Проверьте, что на ПК запущен HTTP-сервер и введите host в URL, например ?host=http://192.168.x.x:8000.';
     }
   }
 
-  // ----------------------------------------------------------------
-  // отображение ссылки и генерация QR
-  // ----------------------------------------------------------------
   initQR();
 </script>
 

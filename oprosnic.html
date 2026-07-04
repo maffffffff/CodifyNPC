@@ -182,6 +182,26 @@
     .star.on { color: var(--amber); }
     .star svg { width: 100%; height: 100%; }
 
+    .nps-grid { display: grid; grid-template-columns: repeat(11, 1fr); gap: 6px; margin: 10px 0 4px; }
+    .nps-btn {
+      padding: 12px 0;
+      border: 3px solid #E9E3FB;
+      border-radius: 12px;
+      background: #F9F7FF;
+      font-size: 17px;
+      font-weight: 900;
+      cursor: pointer;
+      text-align: center;
+      transition: border-color .15s, background .15s, transform .12s;
+    }
+    .nps-btn:hover { transform: translateY(-2px); }
+    .nps-btn.sel { border-color: var(--purple); background: #F1ECFF; color: var(--purple); }
+    .nps-legend { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: #B6AED6; margin-bottom: 4px; }
+    @media (max-width: 520px) {
+      .nps-grid { grid-template-columns: repeat(6, 1fr); }
+      .nps-btn { padding: 10px 0; font-size: 15px; }
+    }
+
     .reason { overflow: hidden; max-height: 0; opacity: 0; transition: max-height .35s, opacity .3s, margin .3s; }
     .reason.show { max-height: 200px; opacity: 1; margin-top: 14px; }
 
@@ -269,11 +289,10 @@
 
 <script>
   /* ===== КОНФИГ ===== */
-  // Ссылка на страницу пользователя (user.html) — QR-код открывает портал и сразу переходит в кабинет
-  const DEFAULT_HOST = 'http://10.10.10.138:8000';
+  // Ссылка на страницу пользователя (user.html) — QR-код открывает портал и сразу переходит в кабинет.
+  // Адрес берём из origin страницы; при открытии файла напрямую — из ?host=...
   const HTTP_SCHEME = window.location.protocol === 'https:' ? 'https:' : 'http:';
-  let SERVER_BASE = null;
-  let USER_PAGE_URL = DEFAULT_HOST + '/user.html?redirect=1';
+  const BRANCHES = ['Ботанический', 'Центр', 'Север'];
 
   function getExplicitHost() {
     const params = new URLSearchParams(window.location.search);
@@ -285,69 +304,19 @@
     return null;
   }
 
-  function isPrivateIPv4(ip) {
-    return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(ip);
-  }
-
-  function getLocalIPs() {
-    return new Promise((resolve) => {
-      const ips = new Set();
-      const pc = new RTCPeerConnection({ iceServers: [] });
-      pc.createDataChannel('');
-      pc.createOffer().then((offer) => pc.setLocalDescription(offer)).catch(() => {
-        pc.close();
-        resolve([]);
-      });
-      pc.onicecandidate = (event) => {
-        if (!event.candidate) {
-          pc.close();
-          resolve([...ips]);
-          return;
-        }
-        const cand = event.candidate.candidate;
-        const matches = cand.match(/([0-9]{1,3}(?:\.[0-9]{1,3}){3})/g);
-        if (matches) {
-          matches.forEach((ip) => {
-            if (isPrivateIPv4(ip)) ips.add(ip);
-          });
-        }
-      };
-      setTimeout(() => {
-        pc.close();
-        resolve([...ips]);
-      }, 1800);
-    });
-  }
-
-  async function resolveServerBase() {
+  function resolveServerBase() {
     const explicit = getExplicitHost();
     if (explicit) return explicit;
     const origin = window.location.origin;
-    if (origin && origin !== 'null' && origin !== 'file://' && origin !== 'about:blank') {
-      if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-        return origin.replace(/\/+$/, '');
-      }
-      const port = new URL(origin).port || '8000';
-      const localIPs = await getLocalIPs();
-      if (localIPs.length) return HTTP_SCHEME + '//' + localIPs[0] + ':' + port;
+    if (origin && origin !== 'null' && !origin.startsWith('file:') && origin !== 'about:blank') {
+      return origin.replace(/\/+$/, '');
     }
-    const localIPs = await getLocalIPs();
-    if (localIPs.length) return HTTP_SCHEME + '//' + localIPs[0] + ':8000';
     return null;
   }
 
-  async function initQR() {
-    const serverBase = await resolveServerBase();
-    window.SERVER_BASE = serverBase || DEFAULT_HOST;
-    window.USER_PAGE_URL = window.SERVER_BASE + '/user.html?redirect=1';
-    if (step === 6) {
-      render();
-    }
-    if (serverBase) {
-      console.log('QR host:', serverBase);
-    } else {
-      console.warn('Не удалось найти локальную сетевую адресацию. Используется', DEFAULT_HOST);
-    }
+  function getUserPageUrl() {
+    const base = resolveServerBase();
+    return base ? base + '/user.html?redirect=1' : null;
   }
 
   /* ===== ICONS (inline SVG) ===== */
@@ -375,7 +344,7 @@
   };
 
   /* ===== STATE ===== */
-  const data = { name: '', age: '', q1: '', q1_why: '', q2_like: '', q2_cont: 0, q3_ai: 0, q3_what: '', course_rate: 0, course_review: '', ideal: '' };
+  const data = { name: '', age: '', branch: '', q1: '', q1_why: '', q2_like: '', q2_cont: 0, q3_ai: 0, q3_what: '', nps: null, course_review: '', ideal: '' };
   let step = 0;
   const app = document.getElementById('app');
 
@@ -408,16 +377,22 @@
           <input id="f_name" type="text" placeholder="Напиши своё имя" autocomplete="off" maxlength="30"></div>
         <div class="field"><label>Сколько тебе лет?</label>
           <select id="f_age"><option value="" selected disabled>Выбери возраст</option></select></div>
+        <div class="field"><label>В каком филиале ты учишься?</label>
+          <select id="f_branch"><option value="" selected disabled>Выбери филиал</option></select></div>
         <button class="btn" id="go" disabled>Поехали! ${I.rocket}</button>
         <p class="hint">Займёт меньше 3 минут ${I.clock}</p></div>`;
       const ageSel = document.getElementById('f_age');
       for (let a = 7; a <= 17; a++) { const o = document.createElement('option'); o.value = a; o.textContent = a + ' лет'; ageSel.appendChild(o); }
+      const brSel = document.getElementById('f_branch');
+      BRANCHES.forEach(b => { const o = document.createElement('option'); o.value = b; o.textContent = 'CODIFY ' + b; brSel.appendChild(o); });
       const nm = document.getElementById('f_name'), go = document.getElementById('go');
-      const chk = () => { go.disabled = !(nm.value.trim().length >= 2 && ageSel.value); };
+      const chk = () => { go.disabled = !(nm.value.trim().length >= 2 && ageSel.value && brSel.value); };
       nm.oninput = chk;
       ageSel.onchange = chk;
+      brSel.onchange = chk;
       go.onclick = () => { data.name = nm.value.trim();
         data.age = ageSel.value;
+        data.branch = brSel.value;
         next(); };
     } else if (step === 1) { // Q1 path
       app.innerHTML = `<div class="screen">${progress(1)}
@@ -463,12 +438,15 @@
           ${cardChoice('gy', I.meh, 'Ничего из этого', '', 'Ничего из этого', 'q3')}
         </div>
         <button class="btn" id="nx" disabled>Дальше ${I.rocket}</button></div>`;
-    } else if (step === 4) { // Q4 course feedback
+    } else if (step === 4) { // Q4 NPS + отзыв
+      let npsBtns = '';
+      for (let n = 0; n <= 10; n++) { npsBtns += `<div class="nps-btn" data-v="${n}" onclick="pickNps(this)">${n}</div>`; }
       app.innerHTML = `<div class="screen">${progress(4)}
         <div class="mascot" style="width:74px;height:74px;margin-bottom:12px">${I.heart}</div>
-        <div class="q-title">Как тебе курс Roblox?</div>
-        <div class="q-sub">Поставь оценку — сколько звёзд он заслужил</div>
-        ${stars('crate')}
+        <div class="q-title">Посоветуешь курс Roblox другу?</div>
+        <div class="q-sub">0 — точно нет, 10 — обязательно посоветую</div>
+        <div class="nps-grid">${npsBtns}</div>
+        <div class="nps-legend"><span>Точно нет</span><span>Обязательно!</span></div>
         <div class="field" style="margin-top:20px"><label>Оставь отзыв</label>
           <textarea id="f_review" placeholder="Что понравилось? Что можно улучшить? (можно пропустить)"></textarea></div>
         <button class="btn" id="nx" disabled>Дальше ${I.rocket}</button></div>`;
@@ -481,25 +459,27 @@
         <button class="btn" id="fin">Готово! ${I.check}</button></div>`;
       document.getElementById('fin').onclick = finish;
     } else if (step === 6) { // FINISH с QR-кодом на user.html
-      const userPageUrl = USER_PAGE_URL || (DEFAULT_HOST + '/user.html?redirect=1');
+      const userPageUrl = getUserPageUrl();
       app.innerHTML = `<div class="screen">
         <div class="mascot" style="background:linear-gradient(135deg,#D1FAE5,#A7F3D0);color:var(--green)">${I.check}</div>
         <h1>Готово!</h1>
         <p class="sub">Спасибо! Ты помог нам придумать самый крутой курс.<br>Ты супер!</p>
-        <div class="qr-final">
+        ${userPageUrl ? `<div class="qr-final">
           <div id="qr"></div>
           <div class="qr-label">📱 Отсканируй, чтобы перейти на сайт CODIFY</div>
-        </div>
+        </div>` : `<p class="qr-label"><a href="user.html?redirect=1">Перейти на сайт CODIFY</a></p>`}
         <div class="ic pp" style="width:60px;height:60px;border-radius:18px;margin:16px auto 0;display:flex;align-items:center;justify-content:center;background:#EDE9FE;color:var(--purple)">${I.heart}</div>
       </div>`;
-      new QRCode(document.getElementById('qr'), {
-        text: userPageUrl,
-        width: 180,
-        height: 180,
-        colorDark: "#1E1B4B",
-        colorLight: "#ffffff",
-        correctLevel: QRCode.CorrectLevel.M
-      });
+      if (userPageUrl) {
+        new QRCode(document.getElementById('qr'), {
+          text: userPageUrl,
+          width: 180,
+          height: 180,
+          colorDark: "#1E1B4B",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      }
       burst();
     }
   }
@@ -528,7 +508,13 @@
       s.innerHTML = i < v ? I.starF : I.star; });
     if (g === 'q2c') data.q2_cont = v;
     if (g === 'q3ai') data.q3_ai = v;
-    if (g === 'crate') data.course_rate = v;
+    validate();
+  };
+
+  window.pickNps = function(el) {
+    document.querySelectorAll('.nps-btn').forEach(b => b.classList.remove('sel'));
+    el.classList.add('sel');
+    data.nps = +el.dataset.v;
     validate();
   };
 
@@ -539,7 +525,7 @@
     if (step === 1) ok = !!data.q1;
     if (step === 2) ok = !!data.q2_like && data.q2_cont > 0;
     if (step === 3) ok = data.q3_ai > 0 && !!data.q3_what;
-    if (step === 4) ok = data.course_rate > 0;
+    if (step === 4) ok = data.nps !== null;
     nx.disabled = !ok;
     nx.onclick = collectNext;
   }
@@ -554,16 +540,14 @@
     render();
     window.scrollTo(0, 0); }
 
-  async function finish() {
+  function finish() {
     const id = document.getElementById('f_ideal');
     if (id) data.ideal = id.value.trim();
     data.ts = new Date().toISOString();
-    // Сохраняем ответ (в консоль / localStorage)
-    console.log('ОТВЕТ:', data);
+    // Сохраняем ответ в localStorage — админ-панель читает его с этого же устройства
     try { const a = JSON.parse(localStorage.getItem('codify_answers') || '[]');
       a.push(data);
       localStorage.setItem('codify_answers', JSON.stringify(a)); } catch (e) {}
-    await initQR();
     step = 6;
     render();
     window.scrollTo(0, 0);
